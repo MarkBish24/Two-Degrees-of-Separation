@@ -97,7 +97,7 @@ function CameraLight() {
   return <directionalLight ref={light} intensity={1.8} />;
 }
 
-function GlobeMesh({ boxes, hover, selected, onHover, relief, shine }) {
+function GlobeMesh({ boxes, hover, selected, onHover, onPick, relief, shine }) {
   // grayscale elevation map (black = sea level), same equirectangular layout as our texture
   const bump = useLoader(THREE.TextureLoader, `${import.meta.env.BASE_URL}textures/earth-topology.png`);
   const oceanMask = useMemo(makeOceanMask, []);
@@ -165,10 +165,17 @@ function GlobeMesh({ boxes, hover, selected, onHover, relief, shine }) {
     onHover({ row, col, x: e.nativeEvent.clientX, y: e.nativeEvent.clientY });
   };
 
+  // click a box to select it; ignore clicks that were really a drag to spin the globe
+  const handleClick = (e) => {
+    e.stopPropagation();
+    if (!e.uv || e.delta > 4 || !onPick) return;
+    onPick({ lat: e.uv.y * 180 - 90, lon: e.uv.x * 360 - 180 });
+  };
+
   const { rows, cols } = boxes;
   return (
     <>
-      <mesh onPointerMove={handleMove} onPointerOut={() => onHover(null)}>
+      <mesh onPointerMove={handleMove} onPointerOut={() => onHover(null)} onClick={handleClick}>
         <sphereGeometry args={[1, 128, 64]} />
         {/* Phong is lit, so the bump map can shade mountains.
             specularMap limits the glossy highlight to the ocean; land stays matte. */}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Globe, { color, LIMIT } from "./Globe.jsx";
 import Timeline from "./Timeline.jsx";
 import Writeup from "./Writeup.jsx";
@@ -8,6 +8,7 @@ import {
   crossingYears,
   boxAt,
   boxBounds,
+  cellSeries,
   fmtLat,
   fmtLon,
   fmtTemp,
@@ -89,24 +90,22 @@ export default function App() {
       });
   }, []);
 
-  // each scenario's grid (~7 MB) the first time it's chosen; the old one stays on screen meanwhile
+  // each scenario's grid (~7 MB) the first time it's needed; the old one stays on screen meanwhile.
+  // A selected region needs all three, since the chart shows every scenario for that box.
+  const requested = useRef(new Set());
   useEffect(() => {
-    if (cache[scenario]) {
-      setData(cache[scenario]);
-      return;
+    const needed = place ? SCENARIOS.map((s) => s.key) : [scenario];
+    for (const key of needed) {
+      if (cache[key] || requested.current.has(key)) continue;
+      requested.current.add(key);
+      fetch(`${base}data/anom_${key}.bin`)
+        .then((r) => r.arrayBuffer())
+        .then((buf) => setCache((c) => ({ ...c, [key]: new Int16Array(buf) })))
+        .catch(() => requested.current.delete(key));
     }
-    let cancelled = false;
-    fetch(`${base}data/anom_${scenario}.bin`)
-      .then((r) => r.arrayBuffer())
-      .then((buf) => {
-        if (cancelled) return;
-        const arr = new Int16Array(buf);
-        setCache((c) => ({ ...c, [scenario]: arr }));
-        setData(arr);
-      });
-    return () => {
-      cancelled = true;
-    };
+  }, [scenario, place, cache]);
+  useEffect(() => {
+    if (cache[scenario]) setData(cache[scenario]);
   }, [scenario, cache]);
   const loadingScenario = !cache[scenario];
 
@@ -177,6 +176,21 @@ export default function App() {
     [place, grid]
   );
 
+  // the selected box's own series for every loaded scenario, shaped like `globals`
+  // so the line chart can show either one
+  const regionals = useMemo(() => {
+    if (!meta || !selectedCell) return null;
+    const { rows, cols } = BLOCKS[block];
+    const out = SCENARIOS.filter((s) => cache[s.key]).map((s) => {
+      const raw = cellSeries(cache[s.key], meta, selectedCell.row, selectedCell.col, rows, cols);
+      const smooth = runningMean(raw, raw.length, 1);
+      const cross = crossingYears(smooth, raw.length, 1, threshold, meta.years)[0];
+      const endMean = raw.slice(-20).reduce((a, b) => a + b, 0) / 20;
+      return { ...s, label: meta.scenarios[s.key].label, raw, smooth, cross, endMean };
+    });
+    return out.some((s) => s.key === scenario) ? out : null;
+  }, [meta, selectedCell, block, cache, threshold, scenario]);
+
   if (!meta || !data) return <p className="loading">Loading climate data…</p>;
 
   const year = meta.years[yearIdx];
@@ -192,6 +206,19 @@ export default function App() {
     setFlyTo({ ...p }); // new object so flying to the same place twice still triggers
   };
 
+  // clicking a box on the globe selects that region (no camera flight: it's already in view)
+  const pickBox = ({ lat, lon }) => {
+    const cell = boxAt(lat, lon, grid.rows, grid.cols);
+    if (selectedCell && cell.row === selectedCell.row && cell.col === selectedCell.col) {
+      setPlace(null); // clicking the selected box again clears it
+      return;
+    }
+    const b = boxBounds(cell.row, cell.col, grid.rows, grid.cols);
+    const cLat = (b.latN + b.latS) / 2;
+    const cLon = (b.lonW + b.lonE) / 2;
+    setPlace({ name: `Region ${fmtLat(cLat)}, ${fmtLon(cLon)}`, lat: cLat, lon: cLon });
+  };
+
   const cellInfo = (cell) => ({
     value: boxes.values[cell.row * boxes.cols + cell.col],
     cross: crossing[cell.row * boxes.cols + cell.col],
@@ -205,7 +232,7 @@ export default function App() {
         <p>
           Annual surface air temperature compared with the 1850–1900 average,
           under three emissions scenarios. Drag to spin the globe, hover a box
-          for its value, or jump to a city.
+          for its value, click a box (or jump to a city) to chart just that region.
         </p>
       </header>
 
@@ -248,6 +275,7 @@ export default function App() {
           hover={hoverCell}
           selected={selectedCell}
           onHover={setHover}
+          onPick={pickBox}
           flyTo={flyTo}
           relief={relief}
           shine={shine}
@@ -344,9 +372,26 @@ export default function App() {
         </label>
       </div>
 
+      <div className="chart-title">
+        {regionals ? (
+          <>
+            <span>
+              <strong>{place.name}</strong>: temperature in the selected box only
+            </span>
+            <button onClick={() => setPlace(null)}>Show global mean</button>
+          </>
+        ) : place ? (
+          <span>Loading scenarios for {place.name}…</span>
+        ) : (
+          <span>
+            <strong>Global mean</strong>, click a box on the globe to see one region
+          </span>
+        )}
+      </div>
+
       <Timeline
         years={meta.years}
-        series={globals}
+        series={regionals ?? globals}
         active={scenario}
         onScenario={setScenario}
         threshold={threshold}

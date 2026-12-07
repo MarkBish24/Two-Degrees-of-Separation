@@ -96,3 +96,30 @@ export function boxBounds(row, col, rows, cols) {
 export const fmtLat = (v) => `${Math.abs(v).toFixed(1)}°${v >= 0 ? "N" : "S"}`;
 export const fmtLon = (v) => `${Math.abs(v).toFixed(1)}°${v >= 0 ? "E" : "W"}`;
 export const fmtTemp = (v) => `${v > 0 ? "+" : ""}${v.toFixed(2)} °C`;
+
+// One box's yearly series (same averaging as boxSeries, but only for a single box),
+// so the line chart can show a region without averaging the whole globe again.
+export function cellSeries(data, meta, row, col, rows, cols) {
+  const { nlat, nlon, scale, years } = meta;
+  const ny = years.length;
+  const r0 = Math.ceil((row * nlat) / rows - 0.5);
+  const r1 = Math.ceil(((row + 1) * nlat) / rows - 0.5); // exclusive
+  const c0 = Math.ceil((col * nlon) / cols - 0.5);
+  const c1 = Math.ceil(((col + 1) * nlon) / cols - 0.5);
+  const out = new Float32Array(ny);
+  let wSum = 0;
+  for (let r = r0; r < r1; r++) wSum += Math.cos(((90 - ((r + 0.5) * 180) / nlat) * Math.PI) / 180);
+  const nc = c1 - c0;
+  for (let y = 0; y < ny; y++) {
+    let s = 0;
+    for (let r = r0; r < r1; r++) {
+      const w = Math.cos(((90 - ((r + 0.5) * 180) / nlat) * Math.PI) / 180);
+      const src = y * nlat * nlon + r * nlon;
+      let rs = 0;
+      for (let c = c0; c < c1; c++) rs += data[src + c];
+      s += (w * rs) / nc;
+    }
+    out[y] = (s * scale) / wSum;
+  }
+  return out;
+}

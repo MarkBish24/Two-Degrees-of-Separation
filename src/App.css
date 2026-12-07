@@ -122,7 +122,7 @@ header p {
 
 .readout .scenario-name {
   font-weight: 600;
-  filter: brightness(1.4);
+  color: #e8eaf0;
 }
 
 .timeline .series.scenario {
@@ -328,7 +328,8 @@ header p {
   margin-top: 8px;
 }
 
-.controls button {
+.controls button,
+.chart-title button {
   min-width: 90px;
   padding: 6px 12px;
   border: 1px solid var(--border);
@@ -431,4 +432,19 @@ footer {
   text-align: center;
   margin-top: 30vh;
   color: var(--muted);
+}
+
+.chart-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 16px 0 4px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.chart-title strong {
+  color: #e8eaf0;
 }
